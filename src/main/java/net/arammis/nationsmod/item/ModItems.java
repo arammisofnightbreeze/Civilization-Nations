@@ -5,6 +5,7 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.component.Unbreakable;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -34,6 +35,7 @@ public class ModItems {
 					.stacksTo(1)
 					.setNoRepair()
 					.component(DataComponents.UNBREAKABLE, new Unbreakable(true))
+					.rarity(Rarity.EPIC)
 			)
 	);
 	//adds the previously created and filled variables to the register event so they can be used by neoforge

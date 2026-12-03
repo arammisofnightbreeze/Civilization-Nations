@@ -1,5 +1,7 @@
 package net.arammis.nationsmod.item;
 
+import net.arammis.nationsmod.NationDataStorage;
+import net.arammis.nationsmod.ServerEvents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,7 +16,13 @@ public class CrownItem extends Item {
 	public CrownItem(Properties properties) {
 		super(properties);
 	}
-
+	public boolean isCaptured(ServerPlayer player, UUID NationID){
+		NationDataStorage storage = ServerEvents.getNationStorage();
+		if (storage == null){
+			return true;
+		}
+		return !storage.isMember(player.getUUID(), NationID);
+	}
 	//override tells minecraft to use this instead of its default.  Setting the boolean variable if something is equipable.
 	@Override
 	public boolean canEquip(ItemStack stackSize, EquipmentSlot armorType, LivingEntity entityType) {
@@ -22,7 +30,7 @@ public class CrownItem extends Item {
 		if (armorType != EquipmentSlot.HEAD) {
 			return false;
 		}
-		//Makes the check happen on the server
+		//Has the client default to not equipable until the server verifies
 		if (entityType.level().isClientSide()) {
 			return true;
 		}
@@ -35,14 +43,18 @@ public class CrownItem extends Item {
 		if (setNation == null){
 			return false;
 		}
+		if (isCaptured(playerID, setNation.nationID())){
+			return false;
+		}
 		//returns if the player is a leader
-		return isNationLeader(playerID, setNation.nationId());
-		return !(isCaptured);
-
-
+		return isNationLeader(playerID, setNation.nationID());
 	}
 	//decides if a player on the server side is a defined leader of the nation type of the crown they are trying to equip
 	private boolean isNationLeader(ServerPlayer playerID, UUID nationID){
-		return false;
+		NationDataStorage data = ServerEvents.getNationStorage();
+		if (data == null){
+			return false;
+		}
+		return data.isLeader(playerID.getUUID(), nationID);
 	}
 }
