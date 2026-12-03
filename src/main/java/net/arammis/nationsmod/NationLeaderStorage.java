@@ -35,7 +35,7 @@ public class NationLeaderStorage {
 	private final Map<UUID, Set<UUID>> nationLeaders = new HashMap<>();
 	private final Path storageFilePath;
 
-	//filling the storage file with the nation leader information
+	//Sets the storage file path
 	public NationLeaderStorage(MinecraftServer server) {
 		this.storageFilePath = server.getWorldPath(LevelResource.ROOT).resolve("nation_leaders.json");
 	}

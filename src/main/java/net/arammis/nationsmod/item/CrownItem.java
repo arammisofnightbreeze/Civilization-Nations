@@ -37,6 +37,7 @@ public class CrownItem extends Item {
 		}
 		//returns if the player is a leader
 		return isNationLeader(playerID, setNation.nationId());
+		return !(isCaptured);
 
 
 	}
