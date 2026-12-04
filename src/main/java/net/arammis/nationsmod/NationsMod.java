@@ -32,11 +32,10 @@ public class NationsMod {
         NeoForge.EVENT_BUS.register(ServerEvents.class);
 
         ModItems.register(modEventBus);
-        // Register the item to a creative tab
-        modEventBus.addListener(this::addCreative);
+        ModDataComponents.DATA_COMPONENTS.register(modEventBus);
 
         // Register our mod's ModConfigSpec so that FML can create and load the config file for us
-        modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        modContainer.registerConfig(ModConfig.Type.COMMON, NationsConfig.SPEC);
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {

@@ -75,9 +75,77 @@ public class NationDataStorage {
 
 	}
 
-	//saves members and leaders in each nation's own container
+	//saves related information in each nation's own container
 	public static class NationData{
 		public Set<UUID> members = new HashSet<>();
 		public Set<UUID> leaders = new HashSet<>();
+		public String name;
+		public String prefix;
 	}
+	//used to determine if a given nation name is already in use.
+	public boolean hasNationName(String nation_name){
+		if (nation_name == null){
+			return false;
+		}
+		for (NationData data : nationDataStorage.values()){
+			if (data == null){
+				continue;
+			}
+			if (data.name != null && data.name.equalsIgnoreCase(nation_name)){
+				return true;
+			}
+		}
+		return false;
+	}
+	public boolean hasNationPrefix(String nation_prefix){
+		if (nation_prefix == null){
+			return false;
+		}
+		for (NationData data : nationDataStorage.values()){
+			if (data == null){
+				continue;
+			}
+			if (data.prefix != null && data.prefix.equalsIgnoreCase(nation_prefix)){
+				return true;
+			}
+		}
+		return false;
+	}
+	public void putNation(UUID nationID, NationData data){
+		if (nationID != null && data != null){
+			nationDataStorage.put(nationID,data);
+		}
+	}
+	public void removeNation(UUID nationID){
+		if (nationID != null){
+			nationDataStorage.remove(nationID);
+		}
+	}
+	public UUID findPlayerNation(UUID playerID){
+		if (playerID != null){
+			for (Map.Entry<UUID, NationData> entry : nationDataStorage.entrySet()){
+				NationData data = entry.getValue();
+				if (data != null && data.members != null && data.members.contains(playerID)){
+					return entry.getKey();
+				}
+			}
+		}
+		return null;
+	}
+	public String findNationName(UUID nationID){
+		if (nationID != null){
+			NationData data = nationDataStorage.get(nationID);
+			if (data != null){
+				return data.name;
+			}
+		}
+		return null;
+	}
+	public NationData getNation(UUID nationID){
+		if (nationID == null){
+			return null;
+		}
+		return nationDataStorage.get(nationID);
+	}
+	public Map<String, List<UUID>> claimedChunks = new HashMap<>();
 }

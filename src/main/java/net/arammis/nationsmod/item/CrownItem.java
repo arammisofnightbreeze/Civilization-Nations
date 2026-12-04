@@ -1,5 +1,6 @@
 package net.arammis.nationsmod.item;
 
+import net.arammis.nationsmod.ModDataComponents;
 import net.arammis.nationsmod.NationDataStorage;
 import net.arammis.nationsmod.ServerEvents;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,17 +38,16 @@ public class CrownItem extends Item {
 		if (!(entityType instanceof ServerPlayer playerID)) {
 			return false;
 		}
-		//defines setNation as a NationBound type variable and fills it with the data component and component type.
-		NationBound setNation = stackSize.get(ModItems.NATION_BOUND.get());
-		//if the crown does not have a nation linked to it, prevents a crash and just stops it there.
-		if (setNation == null){
+		//defines boundNationID as a UUID type variable and fills it with the data component and component type.
+		UUID boundNationID = stackSize.get(ModDataComponents.NATION_ID.get());
+		if (boundNationID == null){
 			return false;
 		}
-		if (isCaptured(playerID, setNation.nationID())){
+		if (isCaptured(playerID, boundNationID)){
 			return false;
 		}
 		//returns if the player is a leader
-		return isNationLeader(playerID, setNation.nationID());
+		return isNationLeader(playerID, boundNationID);
 	}
 	//decides if a player on the server side is a defined leader of the nation type of the crown they are trying to equip
 	private boolean isNationLeader(ServerPlayer playerID, UUID nationID){
