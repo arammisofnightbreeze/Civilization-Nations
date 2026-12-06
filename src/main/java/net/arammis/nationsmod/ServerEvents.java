@@ -111,7 +111,7 @@ public class ServerEvents {
 									String targetName = StringArgumentType.getString(context, "player");
 									return (nationManager != null && nationManager.addPlayer(player, targetName)) ? 1 : 0;
 						})))
-						.then(Commands.literal("removemember").then(Commands.argument("player", StringArgumentType.word())
+						.then(Commands.literal("removeMember").then(Commands.argument("player", StringArgumentType.word())
 								.executes(context -> {
 									ServerPlayer player = context.getSource().getPlayerOrException();
 									String targetName = StringArgumentType.getString(context, "player");
@@ -129,18 +129,50 @@ public class ServerEvents {
 									String targetName = StringArgumentType.getString(context, "player");
 									return (nationManager != null && nationManager.removeLeader(player, targetName)) ? 1 : 0;
 								})))
-						.then(Commands.literal("create").then(Commands.argument("name", StringArgumentType.string()).then(Commands.argument("prefix", StringArgumentType.word())
+						.then(Commands.literal("create")
+								.then(Commands.argument("\"Nation Name\"", StringArgumentType.string())
+										.then(Commands.argument("Nation Prefix", StringArgumentType.word())
+												.then(Commands.argument("p1", StringArgumentType.word())
+														.then(Commands.argument("p2", StringArgumentType.word())
+																.then(Commands.argument("p3", StringArgumentType.word())
+																		.then(Commands.argument("p4", StringArgumentType.word())
 								.executes(context -> {
 									ServerPlayer player = context.getSource().getPlayerOrException();
-									String nationName = StringArgumentType.getString(context, "name");
-									String nationPrefix = StringArgumentType.getString(context,"prefix");
-									return (nationManager != null && nationManager.createNation(player, nationName, nationPrefix, List.of())) ? 1 : 0;
-								})))));
+									String nationName = StringArgumentType.getString(context, "\"Nation Name\"");
+									String nationPrefix = StringArgumentType.getString(context,"Nation Prefix");
+									String m1 = StringArgumentType.getString(context, "p1");
+									String m2 = StringArgumentType.getString(context, "p2");
+									String m3 = StringArgumentType.getString(context, "p3");
+									String m4 = StringArgumentType.getString(context, "p4");
+									return (nationManager != null && nationManager.createNation(player, nationName, nationPrefix, List.of(m1, m2, m3, m4))) ? 1 : 0;
+								}))))))))
+						.then(Commands.literal("members")
+								.executes(context -> {
+									ServerPlayer player = context.getSource().getPlayerOrException();
+									return (nationManager != null && nationManager.listMembers(player, null)) ? 1 : 0;
+								}))
+						.then(Commands.literal("leaders")
+								.executes(context -> {
+									ServerPlayer player = context.getSource().getPlayerOrException();
+									return (nationManager != null && nationManager.listLeaders(player, null)) ? 1 : 0;
+								}))
+						.then(Commands.literal("members").then(Commands.argument("\"Nation Name\"", StringArgumentType.string())
+								.executes(context -> {
+									ServerPlayer player = context.getSource().getPlayerOrException();
+									String nationName = StringArgumentType.getString(context, "\"Nation Name\"");
+									return (nationManager != null && nationManager.listMembers(player, nationName)) ? 1 : 0;
+								})))
+						.then(Commands.literal("leaders").then(Commands.argument("\"Nation Name\"", StringArgumentType.string())
+								.executes(context -> {
+									ServerPlayer player = context.getSource().getPlayerOrException();
+									String nationName = StringArgumentType.getString(context, "\"Nation Name\"");
+									return (nationManager != null && nationManager.listLeaders(player, nationName)) ? 1 : 0;
+								}))));
 		dispatcher.register(Commands.literal("checkclaim").executes(context -> {
 			ServerPlayer player = context.getSource().getPlayerOrException();
 			return (nationManager != null && nationManager.whoClaimedChunk(player)) ? 1 : 0;
 		}));
-		dispatcher.register(Commands.literal("nc").then(Commands.argument("message", StringArgumentType.word())).executes(context -> {
+		dispatcher.register(Commands.literal("nc").then(Commands.argument("message", StringArgumentType.greedyString())).executes(context -> {
 			ServerPlayer player = context.getSource().getPlayerOrException();
 			String message = StringArgumentType.getString(context, "message");
 			return (nationManager != null && nationManager.sendNationChat(player, message)) ? 1 : 0;

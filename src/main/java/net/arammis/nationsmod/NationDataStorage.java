@@ -81,6 +81,8 @@ public class NationDataStorage {
 		public Set<UUID> leaders = new HashSet<>();
 		public String name;
 		public String prefix;
+		public Set<UUID> allies = new HashSet<>();
+		public Set<UUID> enemies = new HashSet<>();
 	}
 	//used to determine if a given nation name is already in use.
 	public boolean hasNationName(String nation_name){
@@ -141,11 +143,23 @@ public class NationDataStorage {
 		}
 		return null;
 	}
+
 	public NationData getNation(UUID nationID){
 		if (nationID == null){
 			return null;
 		}
 		return nationDataStorage.get(nationID);
 	}
+	public UUID findNationID(String nationName){
+		if (nationName != null && !nationName.isBlank()){
+			for (Map.Entry<UUID, NationData> entry : nationDataStorage.entrySet()){
+				if (entry.getValue().name != null && entry.getValue().name.equalsIgnoreCase(nationName.trim())){
+					return entry.getKey();
+				}
+			}
+		}
+		return null;
+	}
+
 	public Map<String, List<UUID>> claimedChunks = new HashMap<>();
 }

@@ -1,7 +1,9 @@
 package net.arammis.nationsmod;
 
 import com.mojang.authlib.GameProfile;
+import net.arammis.nationsmod.item.CrownHelper;
 import net.arammis.nationsmod.item.ModItems;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -13,7 +15,12 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.storage.LevelResource;
 
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.Optional;
 //For the commands that let you use the mod.
@@ -97,6 +104,17 @@ public class NationManager {
 			player.sendSystemMessage(Component.literal("That nation prefix is already in use."));
 			return false;
 		}
+		boolean hasEmptySlot = false;
+		for (ItemStack slotStack : player.getInventory().items){
+			if (slotStack.isEmpty()){
+				hasEmptySlot = true;
+				break;
+			}
+		}
+		if (!hasEmptySlot){
+			player.sendSystemMessage(Component.literal("You must have the inventory space for the crown item!"));
+			return false;
+		}
 		//The code that handles the configured item being consumed to create the nation.  Code is skipped if in config it is false.
 		if (NationsConfig.REQUIRE_FOUNDING_ITEM.get()){
 			String rawItemID = NationsConfig.FOUNDING_ITEM_ID.get();
@@ -147,10 +165,8 @@ public class NationManager {
 		var protectionHolder = player.serverLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PROTECTION);
 		crownStack.enchant(protectionHolder, 10);
 		crownStack.set(ModDataComponents.NATION_ID.get(), nationID);
+		crownStack.set(DataComponents.CUSTOM_NAME, Component.literal("Crown of "+trimmedName));
 		player.getInventory().add(crownStack);
-		if (!crownStack.isEmpty()){
-			player.drop(crownStack, false);
-		}
 		if (player.getServer() != null) {
 			player.getServer().getPlayerList().broadcastSystemMessage(Component.literal(trimmedName + " has officially been founded!"), false);
 		}
@@ -170,6 +186,57 @@ public class NationManager {
 		}
 		String nationName = storage.findNationName(nationID);
 		if (storage.isLeader(playerID, nationID)){
+			NationDataStorage.NationData nationData = storage.getNation(nationID);
+			MinecraftServer server = player.getServer();
+			boolean crownRemoved = false;
+			if (nationData == null || server == null){
+				player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+				return false;
+			}
+			Path playerDataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+			//Checks the crown's nation leaders for the crown item first.
+			for (UUID leaderID : nationData.leaders){
+				if (CrownHelper.removeCrownFromPlayer(server, playerDataDir, leaderID, nationID)){
+					crownRemoved = true;
+					break;
+				}
+			}
+			//Checks the rest of the online players for the ID.
+			if (!crownRemoved){
+				Set<UUID> candidateIDs = new LinkedHashSet<>();
+				Set<UUID> checkedIDs = new LinkedHashSet<>(nationData.leaders);
+				for (ServerPlayer onlinePlayer:server.getPlayerList().getPlayers()){
+					UUID onlineID = onlinePlayer.getUUID();
+					if (checkedIDs.add(onlineID)){
+						candidateIDs.add(onlineID);
+					}
+				}
+				if (Files.isDirectory(playerDataDir)){
+					try (DirectoryStream<Path> stream = Files.newDirectoryStream(playerDataDir, "*.dat")) {
+						for (Path file : stream) {
+							String fileName = file.getFileName().toString();
+							String uuidStr = null;
+							if (fileName.endsWith(".dat")) {
+								uuidStr = fileName.substring(0, fileName.length() - 4);
+								try {
+									UUID offlineID = UUID.fromString(uuidStr);
+									if (checkedIDs.add(offlineID)) {
+										candidateIDs.add(offlineID);
+									}
+								} catch (IllegalArgumentException ignored) {}
+							}
+						}
+					}
+					catch (IOException e){
+						e.printStackTrace();
+					}
+				}
+				for (UUID candidateID : candidateIDs){
+					if (CrownHelper.removeCrownFromPlayer(server, playerDataDir, candidateID, nationID)){
+						break;
+					}
+				}
+			}
 			storage.removeNation(nationID);
 			storage.save();
 			if (player.getServer() != null) {
@@ -532,5 +599,105 @@ public class NationManager {
 				player.displayClientMessage(Component.literal(status), true);
 			}
 		}
+	}
+	public boolean listMembers(ServerPlayer player, String nationName){
+		UUID nationID;
+		if (nationName == null) {
+			UUID playerID = player.getUUID();
+			nationID = storage.findPlayerNation(playerID);
+			if (nationID == null){
+				player.sendSystemMessage(Component.literal("You are not in a nation!"));
+				return false;
+			}
+		}
+		else{
+			if (nationName.isBlank()){
+				player.sendSystemMessage(Component.literal("You cannot submit a blank nation name!"));
+				return false;
+			}
+			else {
+				nationID = storage.findNationID(nationName);
+				if (nationID == null){
+					player.sendSystemMessage(Component.literal("That nation does not exist!"));
+					return false;
+				}
+			}
+		}
+		NationDataStorage.NationData nationData = storage.getNation(nationID);
+		nationName = nationData.name;
+		List<String> memberNames = new ArrayList<>();
+		if (player.getServer() == null) {
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		GameProfileCache cache = player.getServer().getProfileCache();
+		if (cache == null) {
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		for (UUID playersID : nationData.members) {
+			if (playersID != null) {
+				Optional<GameProfile> profile = cache.get(playersID);
+				if (profile.isPresent()) {
+					String playerName = profile.get().getName();
+					memberNames.add(playerName);
+				}
+				else{
+					memberNames.add("Invalid Player");
+				}
+			}
+		}
+		player.sendSystemMessage(Component.literal("The members of "+nationName+" are: "+ String.join(", ", memberNames)));
+		return true;
+	}
+	public boolean listLeaders(ServerPlayer player, String nationName){
+		UUID nationID;
+		if (nationName == null) {
+			UUID playerID = player.getUUID();
+			nationID = storage.findPlayerNation(playerID);
+			if (nationID == null){
+				player.sendSystemMessage(Component.literal("You are not in a nation!"));
+				return false;
+			}
+		}
+		else{
+			if (nationName.isBlank()){
+				player.sendSystemMessage(Component.literal("You cannot submit a blank nation name!"));
+				return false;
+			}
+			else {
+				nationID = storage.findNationID(nationName);
+				if (nationID == null){
+					player.sendSystemMessage(Component.literal("That nation does not exist!"));
+					return false;
+				}
+			}
+		}
+		NationDataStorage.NationData nationData = storage.getNation(nationID);
+		nationName = nationData.name;
+		List<String> leaderNames = new ArrayList<>();
+		if (player.getServer() == null) {
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		GameProfileCache cache = player.getServer().getProfileCache();
+		if (cache == null) {
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		for (UUID playersID : nationData.leaders) {
+			if (playersID != null) {
+				Optional<GameProfile> profile = cache.get(playersID);
+				if (profile.isPresent()) {
+					String playerName = profile.get().getName();
+					leaderNames.add(playerName);
+				}
+				else{
+					leaderNames.add("Invalid Player");
+				}
+			}
+		}
+		player.sendSystemMessage(Component.literal("The leaders of "+nationName+" are: "+ String.join(", ", leaderNames)));
+		return true;
 	}
 }

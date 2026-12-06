@@ -28,7 +28,6 @@ public class NationsMod {
         // Register the commonSetup method for modloading
         modEventBus.addListener(this::commonSetup);
 
-        NeoForge.EVENT_BUS.register(this);
         NeoForge.EVENT_BUS.register(ServerEvents.class);
 
         ModItems.register(modEventBus);
