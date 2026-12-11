@@ -32,8 +32,15 @@ import java.util.Optional;
 //For the commands that let you use the mod.
 public class NationManager {
 	NationDataStorage storage = ServerEvents.getNationStorage();
+	private void syncStorage(){
+		NationDataStorage current = ServerEvents.getNationStorage();
+		if (current != null){
+			this.storage = current;
+		}
+	}
 	//Method that creates a nation.
 	public boolean createNation(ServerPlayer player, String nation_name, String nation_prefix, List<String> initial_members) {
+		syncStorage();
 		Set<String> seenNames = new HashSet<>();
 		Set<UUID> seenUUIDs = new HashSet<>();
 		seenUUIDs.add(player.getUUID());
@@ -194,6 +201,7 @@ public class NationManager {
 	}
 	//Method that disbands a nation.
 	public boolean disbandNation(ServerPlayer player){
+		syncStorage();
 		if (storage == null){
 			return false;
 		}
@@ -253,6 +261,7 @@ public class NationManager {
 	}
 	//Method that adds a leader.
 	public boolean addLeader(ServerPlayer player, String playerName){
+		syncStorage();
 		if (playerName == null || playerName.isBlank()){
 			player.sendSystemMessage(Component.literal("You need to give the player name to be promoted!"));
 			return false;
@@ -304,6 +313,7 @@ public class NationManager {
 	}
 	//Method that removes a leader.
 	public boolean removeLeader(ServerPlayer player, String playerName){
+		syncStorage();
 		if (playerName == null || playerName.isBlank()){
 			player.sendSystemMessage(Component.literal("You need to give the player name to be demoted!"));
 			return false;
@@ -355,6 +365,7 @@ public class NationManager {
 	}
 	//Method that adds a player.
 	public boolean addPlayer(ServerPlayer player, String playerName){
+		syncStorage();
 		if (playerName == null || playerName.isBlank()){
 			player.sendSystemMessage(Component.literal("You need to give the player name to be added as a member!"));
 			return false;
@@ -397,6 +408,7 @@ public class NationManager {
 	}
 	//Method that removes a player.
 	public boolean removePlayer(ServerPlayer player, String playerName){
+		syncStorage();
 		if (playerName == null || playerName.isBlank()){
 			player.sendSystemMessage(Component.literal("You need to give the player name to be removed from your nation!"));
 			return false;
@@ -484,6 +496,7 @@ public class NationManager {
 		return false;
 	}
 	public boolean sendNationChat(ServerPlayer player, String message){
+		syncStorage();
 		if (message.isBlank()){
 			player.sendSystemMessage(Component.literal("You cannot send a blank chat message!"));
 			return false;
@@ -510,6 +523,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean claimChunk(ServerPlayer player){
+		syncStorage();
 		if (player.getServer() == null){
 			return false;
 		}
@@ -535,6 +549,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean unclaimChunk(ServerPlayer player){
+		syncStorage();
 		if (player.getServer() == null){
 			return false;
 		}
@@ -564,6 +579,7 @@ public class NationManager {
 
 	}
 	public boolean whoClaimedChunk(ServerPlayer player){
+		syncStorage();
 		String chunkKey = player.serverLevel().dimension().location() + ":" + player.chunkPosition().x + ":" + player.chunkPosition().z;
 		List<UUID> claimants = storage.claimedChunks.get(chunkKey);
 		if (claimants == null || claimants.isEmpty()){
@@ -591,6 +607,7 @@ public class NationManager {
 	}
 	private final Map<UUID, String> lastPlayerChunk = new HashMap<>();
 	public String chunkStatus(ServerPlayer player){
+		syncStorage();
 		String chunkKey = player.serverLevel().dimension().location() + ":" + player.chunkPosition().x + ":" + player.chunkPosition().z;
 		List<UUID> claimants = storage.claimedChunks.get(chunkKey);
 		if (claimants == null || claimants.isEmpty()){
@@ -602,6 +619,7 @@ public class NationManager {
 		return storage.findNationName(claimants.get(0));
 	}
 	public void chunkStatusUpdate(ServerPlayer player){
+		syncStorage();
 		MinecraftServer server = player.getServer();
 		if (server == null){
 			return;
@@ -624,6 +642,7 @@ public class NationManager {
 		}
 	} //
 	public boolean listMembers(ServerPlayer player, String nationName){
+		syncStorage();
 		UUID nationID;
 		if (nationName == null) {
 			UUID playerID = player.getUUID();
@@ -674,6 +693,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean listLeaders(ServerPlayer player, String nationName){
+		syncStorage();
 		UUID nationID;
 		if (nationName == null) {
 			UUID playerID = player.getUUID();
@@ -724,6 +744,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean declareWar(ServerPlayer player, String nationName){ //Method that declares war between two nations if eligible.
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
 			return false;
@@ -768,6 +789,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean ally(ServerPlayer player, String nationName){
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
 			return false;
@@ -810,6 +832,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean surrender(ServerPlayer player, String nationName){
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
 			return false;
@@ -857,6 +880,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean acceptSurrender(ServerPlayer player, String nationName, boolean accept){
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
 			return false;
@@ -921,6 +945,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean acceptAlly(ServerPlayer player, String nationName, boolean accept){
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
 			return false;
@@ -985,6 +1010,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean unAlly(ServerPlayer player, String nationName){
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
 			return false;
@@ -1023,6 +1049,7 @@ public class NationManager {
 		return true;
 	}
 	public ChatFormatting getRelationColor(ServerPlayer viewer, UUID nationID){
+		syncStorage();
 		if (viewer == null || nationID == null){
 			return ChatFormatting.WHITE;
 		}
@@ -1042,6 +1069,7 @@ public class NationManager {
 		return ChatFormatting.WHITE;
 	}
 	public boolean crownTransfer(ServerPlayer player, String playerName){
+		syncStorage();
 		if (playerName == null || playerName.isBlank()){
 			player.sendSystemMessage(Component.literal("You need to give the player name to hand the crown to!"));
 			return false;
@@ -1086,6 +1114,7 @@ public class NationManager {
 		return true;
 	}
 	public Component buildDisplayName(ServerPlayer viewer, ServerPlayer target){
+		syncStorage();
 		if (target == null){
 			return Component.empty();
 		}
@@ -1109,12 +1138,14 @@ public class NationManager {
 		return line;
 	}
 	public boolean isAdmin(ServerPlayer player){
+		syncStorage();
 		if (player == null){
 			return false;
 		}
 		return player.hasPermissions(3);
 	}
 	public void sendDisplayNamePayload(ServerPlayer viewer, ServerPlayer target){
+		syncStorage();
 		if (viewer == null || target == null){
 			return;
 		}
@@ -1122,6 +1153,7 @@ public class NationManager {
 		PacketDistributor.sendToPlayer(viewer, new SyncDisplayNamePayload(target.getUUID(), displayName));
 	}
 	public void SyncDisplayNameForTarget(ServerPlayer target){
+		syncStorage();
 		if (target == null || target.getServer() == null){
 			return;
 		}
@@ -1130,6 +1162,7 @@ public class NationManager {
 		}
 	}
 	public void SyncDisplayNameForViewer(ServerPlayer viewer){
+		syncStorage();
 		if (viewer == null || viewer.getServer() == null){
 			return;
 		}
@@ -1138,6 +1171,7 @@ public class NationManager {
 		}
 	}
 	public void SyncDiplomacyChange(MinecraftServer server, UUID nationID1, UUID nationID2){
+		syncStorage();
 		if (server == null){
 			return;
 		}
@@ -1150,6 +1184,7 @@ public class NationManager {
 		}
 	}
 	public void updateCrownName(ItemStack stack, UUID nationID, String nationName){
+		syncStorage();
 		if (stack != null && !stack.isEmpty()){
 			UUID stackNationID = stack.get(ModDataComponents.NATION_ID.get());
 			if (nationID.equals(stackNationID)){
@@ -1158,6 +1193,7 @@ public class NationManager {
 		}
 	}
 	public boolean renameNation(ServerPlayer player, String newName){
+		syncStorage();
 		if (player == null){
 			return false;
 		}
@@ -1201,6 +1237,7 @@ public class NationManager {
 		return true;
 	}
 	public boolean renamePrefix(ServerPlayer player, String newPrefix){
+		syncStorage();
 		if (player == null){
 			return false;
 		}
@@ -1248,6 +1285,7 @@ public class NationManager {
 		return true;
 	}
 	public ItemStack createCrown(UUID nationID, String nationName){
+		syncStorage();
 		ItemStack crownStack = new ItemStack(ModItems.NATION_CROWN.get());
 		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
 		if (server == null){
@@ -1260,6 +1298,7 @@ public class NationManager {
 		return crownStack;
 	}
 	public boolean claimCrown(ServerPlayer player){
+		syncStorage();
 		if (player == null){
 			return false;
 		}

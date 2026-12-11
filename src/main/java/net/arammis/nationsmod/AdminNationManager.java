@@ -14,11 +14,18 @@ import java.util.*;
 
 public class AdminNationManager {
 	NationDataStorage storage = ServerEvents.getNationStorage();
+private void syncStorage(){
+	NationDataStorage current = ServerEvents.getNationStorage();
+	if (current != null){
+		this.storage = current;
+	}
+}
 	private static NationManager nationManager;
 	public static NationManager getNationManager(){
 		return nationManager;
 	}
 	public boolean crownLocator(ServerPlayer admin, String nationName){
+		syncStorage();
 		if (nationName == null || nationName.isEmpty() || admin == null) {
 			return false;
 		}
@@ -32,6 +39,7 @@ public class AdminNationManager {
 		return true;
 	}
 	public boolean crownTransfer(ServerPlayer admin, String nationName, String targetName){
+		syncStorage();
 		if (nationName == null || nationName.isEmpty() || targetName == null || targetName.isEmpty() || admin == null){
 			return false;
 		}
@@ -94,10 +102,12 @@ public class AdminNationManager {
 		return true;
 	}
 	public boolean storageSave(){
+		syncStorage();
 		storage.save();
 		return true;
 	}
 	public boolean setLeader(ServerPlayer admin, String targetName){
+		syncStorage();
 		if (targetName == null || targetName.isBlank()){
 			admin.sendSystemMessage(Component.literal("You need to give the player name to be promoted!"));
 			return false;
@@ -136,6 +146,7 @@ public class AdminNationManager {
 		return false;
 	}
 	public boolean setMember(ServerPlayer admin, String nationName, String targetName){
+		syncStorage();
 		if (targetName == null || targetName.isBlank()){
 			admin.sendSystemMessage(Component.literal("You need to give the player name to be added as a member!"));
 			return false;
@@ -177,6 +188,7 @@ public class AdminNationManager {
 		return false;
 	}
 	public boolean removeMember(ServerPlayer admin, String targetName){
+		syncStorage();
 		if (targetName == null || targetName.isBlank()){
 			admin.sendSystemMessage(Component.literal("You need to give the player name to be removed from the nation!"));
 			return false;
@@ -219,6 +231,7 @@ public class AdminNationManager {
 		return false;
 	}
 	public boolean removeLeader(ServerPlayer admin, String targetName){
+		syncStorage();
 		if (targetName == null || targetName.isBlank()){
 			admin.sendSystemMessage(Component.literal("You need to give the player name to be demoted!"));
 			return false;
@@ -265,6 +278,7 @@ public class AdminNationManager {
 		return false;
 	}
 	public boolean disbandNation(ServerPlayer admin, String nationName){
+		syncStorage();
 		if (storage == null){
 			return false;
 		}
@@ -317,6 +331,7 @@ public class AdminNationManager {
 			return true;
 	}
 	public boolean nationInfo(ServerPlayer admin, String nationName){
+		syncStorage();
 		if (nationName == null || nationName.isBlank()){
 			admin.sendSystemMessage(Component.literal("You must provide a nation name to give you the info for that nation!"));
 			return false;

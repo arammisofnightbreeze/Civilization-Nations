@@ -4,17 +4,12 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
-import com.sun.jdi.connect.Connector;
 import net.arammis.nationsmod.item.ModItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,13 +17,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.AnvilUpdateEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
@@ -40,7 +32,7 @@ import java.util.*;
 //A new class used to hold all the server events for the code
 public class ServerEvents {
 	private static NationManager nationManager;
-	private static AdminNationManager adminNationManager;
+	private static final AdminNationManager adminNationManager = new AdminNationManager();
 	private static AdminNationManager getAdminNationManager(){
 		return adminNationManager;
 	}
@@ -200,7 +192,7 @@ public class ServerEvents {
 		}
 		event.setDisplayname(manager.buildDisplayName(null, target));
 	}
-	@SubscribeEvent
+
 	public static void notifyIfPendingCrowns(ServerPlayer player) {
 		if (player == null) {
 			return;

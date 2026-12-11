@@ -15,7 +15,7 @@ loaderVersion="${loader_version_range}" #mandatory
 license="MIT"
 
 # A URL to refer people to when problems occur with this mod
-#issueTrackerURL="https://change.me.to.your.issue.tracker.example.invalid/" #optional
+issueTrackerURL="https://github.com/arammisofnightbreeze/Civilization-Nations" #optional
 
 # A list of mods - how many allowed here is determined by the individual mod loader
 [[mods]]
@@ -33,10 +33,10 @@ displayName="Civilization: Nations" #mandatory
 #updateJSONURL="https://change.me.example.invalid/updates.json" #optional
 
 # A URL for the "homepage" for this mod, displayed in the mod UI
-#displayURL="https://change.me.to.your.mods.homepage.example.invalid/" #optional
+displayURL="https://github.com/arammisofnightbreeze/Civilization-Nations" #optional
 
 # A file name (in the root of the mod JAR) containing a logo for display
-#logoFile="examplemod.png" #optional
+logoFile="nationsmod_logo.png" #optional
 
 # A text field displayed in the mod UI
 credits="Crown texture by IcebergLettuce (Even More Crowns, MIT License)"
@@ -45,9 +45,7 @@ credits="Crown texture by IcebergLettuce (Even More Crowns, MIT License)"
 authors="Arammis"
 
 # The description text for the mod (multi line!) (#mandatory)
-description='''
-This mod
-'''
+description="${mod_description}"
 
 # The [[mixins]] block allows you to declare your mixin config to FML so that it gets loaded.
 #[[mixins]]
@@ -82,7 +80,7 @@ This mod
     modId="minecraft"
     type="required"
     # This version range declares a minimum of the current minecraft version up to but not including the next major version
-    versionRange="1.21.*"
+    versionRange="${minecraft_version_range}"
     ordering="NONE"
     side="BOTH"
 
