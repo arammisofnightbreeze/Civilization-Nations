@@ -3,10 +3,13 @@ package net.arammis.nationsmod;
 import com.mojang.authlib.GameProfile;
 import net.arammis.nationsmod.item.CrownHelper;
 import net.arammis.nationsmod.item.ModItems;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -16,6 +19,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -23,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.Optional;
+
 //For the commands that let you use the mod.
 public class NationManager {
 	NationDataStorage storage = ServerEvents.getNationStorage();
@@ -32,6 +38,11 @@ public class NationManager {
 		Set<UUID> seenUUIDs = new HashSet<>();
 		seenUUIDs.add(player.getUUID());
 		List<UUID> resolvedMemberUUIDs = new ArrayList<>();
+		UUID playerID = player.getUUID();
+		if (storage.findPlayerNation(playerID) != null){
+			player.sendSystemMessage(Component.literal("You cannot be in a nation and found one!"));
+			return false;
+		}
 		//ensures player names are actually given
 		if (initial_members == null || initial_members.size() != 4) {
 			player.sendSystemMessage(Component.literal("You must give 4 other player names to found the nation!"));
@@ -115,6 +126,11 @@ public class NationManager {
 			player.sendSystemMessage(Component.literal("You must have the inventory space for the crown item!"));
 			return false;
 		}
+		if (player.getServer() == null){
+			player.sendSystemMessage(Component.literal("Error, please try again, or contact an admin."));
+			return false;
+		}
+		MinecraftServer server = player.getServer();
 		//The code that handles the configured item being consumed to create the nation.  Code is skipped if in config it is false.
 		if (NationsConfig.REQUIRE_FOUNDING_ITEM.get()){
 			String rawItemID = NationsConfig.FOUNDING_ITEM_ID.get();
@@ -160,19 +176,22 @@ public class NationManager {
 		newNation.members.add(player.getUUID());
 		newNation.members.addAll(resolvedMemberUUIDs);
 		storage.putNation(nationID, newNation);
-		storage.save();
-		ItemStack crownStack = new ItemStack(ModItems.NATION_CROWN.get());
-		var protectionHolder = player.serverLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PROTECTION);
-		crownStack.enchant(protectionHolder, 10);
-		crownStack.set(ModDataComponents.NATION_ID.get(), nationID);
-		crownStack.set(DataComponents.CUSTOM_NAME, Component.literal("Crown of "+trimmedName));
+		ItemStack crownStack = createCrown(nationID, trimmedName);
 		player.getInventory().add(crownStack);
+		storage.changeWielder(playerID, nationID);
+		storage.save();
 		if (player.getServer() != null) {
 			player.getServer().getPlayerList().broadcastSystemMessage(Component.literal(trimmedName + " has officially been founded!"), false);
 		}
+		for (ServerPlayer onlinePlayer : server.getPlayerList().getPlayers()){
+			UUID ID = onlinePlayer.getUUID();
+			if (ID.equals(playerID) || resolvedMemberUUIDs.contains(ID)){
+				SyncDisplayNameForTarget(onlinePlayer);
+				SyncDisplayNameForViewer(onlinePlayer);
+			}
+		}
 		return true;
 	}
-
 	//Method that disbands a nation.
 	public boolean disbandNation(ServerPlayer player){
 		if (storage == null){
@@ -188,57 +207,42 @@ public class NationManager {
 		if (storage.isLeader(playerID, nationID)){
 			NationDataStorage.NationData nationData = storage.getNation(nationID);
 			MinecraftServer server = player.getServer();
-			boolean crownRemoved = false;
 			if (nationData == null || server == null){
 				player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
 				return false;
 			}
 			Path playerDataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
-			//Checks the crown's nation leaders for the crown item first.
-			for (UUID leaderID : nationData.leaders){
-				if (CrownHelper.removeCrownFromPlayer(server, playerDataDir, leaderID, nationID)){
-					crownRemoved = true;
-					break;
-				}
+			if (nationData.crownWielder != null){
+				CrownHelper.removeCrownFromPlayer(server, playerDataDir, nationData.crownWielder, nationID);
 			}
-			//Checks the rest of the online players for the ID.
-			if (!crownRemoved){
-				Set<UUID> candidateIDs = new LinkedHashSet<>();
-				Set<UUID> checkedIDs = new LinkedHashSet<>(nationData.leaders);
-				for (ServerPlayer onlinePlayer:server.getPlayerList().getPlayers()){
-					UUID onlineID = onlinePlayer.getUUID();
-					if (checkedIDs.add(onlineID)){
-						candidateIDs.add(onlineID);
-					}
-				}
-				if (Files.isDirectory(playerDataDir)){
-					try (DirectoryStream<Path> stream = Files.newDirectoryStream(playerDataDir, "*.dat")) {
-						for (Path file : stream) {
-							String fileName = file.getFileName().toString();
-							String uuidStr = null;
-							if (fileName.endsWith(".dat")) {
-								uuidStr = fileName.substring(0, fileName.length() - 4);
-								try {
-									UUID offlineID = UUID.fromString(uuidStr);
-									if (checkedIDs.add(offlineID)) {
-										candidateIDs.add(offlineID);
-									}
-								} catch (IllegalArgumentException ignored) {}
-							}
-						}
-					}
-					catch (IOException e){
-						e.printStackTrace();
-					}
-				}
-				for (UUID candidateID : candidateIDs){
-					if (CrownHelper.removeCrownFromPlayer(server, playerDataDir, candidateID, nationID)){
-						break;
-					}
-				}
+			storage.clearPendingCrown(nationID);
+			Set<UUID> otherNationIDs = new HashSet<>();
+			if (nationData.allies != null){
+				otherNationIDs.addAll(nationData.allies);
 			}
+			if (nationData.enemies != null){
+				otherNationIDs.addAll(nationData.enemies);
+			}
+			if (nationData.pendingAllies != null){
+				otherNationIDs.addAll(nationData.pendingAllies);
+			}
+			if (nationData.pendingSurrender != null){
+				otherNationIDs.addAll(nationData.pendingSurrender);
+			}
+			for (UUID otherID : otherNationIDs){
+				storage.removeAllies(nationID, otherID);
+				storage.removeEnemies(nationID, otherID);
+			}
+			Set<UUID> nationMembers = new HashSet<>(nationData.members);
 			storage.removeNation(nationID);
 			storage.save();
+			for (ServerPlayer onlinePlayer : server.getPlayerList().getPlayers()){
+				UUID ID = onlinePlayer.getUUID();
+				if (ID.equals(playerID) || nationMembers.contains(ID)){
+					SyncDisplayNameForTarget(onlinePlayer);
+					SyncDisplayNameForViewer(onlinePlayer);
+				}
+			}
 			if (player.getServer() != null) {
 				player.getServer().getPlayerList().broadcastSystemMessage(Component.literal(nationName + " has officially been disbanded!"), false);
 			}
@@ -384,6 +388,9 @@ public class NationManager {
 			data.members.add(playerID2);
 			storage.save();
 			player.sendSystemMessage(Component.literal(playerName+" has been added to your nation!"));
+			MinecraftServer server = player.getServer();
+			SyncDisplayNameForTarget(server.getPlayerList().getPlayerByName(playerName));
+			SyncDisplayNameForViewer(server.getPlayerList().getPlayerByName(playerName));
 			return true;
 		}
 		return false;
@@ -451,6 +458,8 @@ public class NationManager {
 					data.members.remove(playerID2);
 					storage.save();
 					player.sendSystemMessage(Component.literal("You have left the nation!"));
+					SyncDisplayNameForViewer(player);
+					SyncDisplayNameForTarget(player);
 					return true;
 				}
 				return false;
@@ -467,6 +476,9 @@ public class NationManager {
 			data.members.remove(playerID2);
 			storage.save();
 			player.sendSystemMessage(Component.literal(playerName+" has left the nation!"));
+			MinecraftServer server = player.getServer();
+			SyncDisplayNameForViewer(server.getPlayerList().getPlayerByName(playerName));
+			SyncDisplayNameForTarget(server.getPlayerList().getPlayerByName(playerName));
 			return true;
 		}
 		return false;
@@ -590,16 +602,27 @@ public class NationManager {
 		return storage.findNationName(claimants.get(0));
 	}
 	public void chunkStatusUpdate(ServerPlayer player){
+		MinecraftServer server = player.getServer();
+		if (server == null){
+			return;
+		}
 		String chunkKey = player.serverLevel().dimension().location() + ":" + player.chunkPosition().x + ":" + player.chunkPosition().z;
 		String previousChunk = lastPlayerChunk.get(player.getUUID());
 		if (!Objects.equals(previousChunk, chunkKey)){
 			lastPlayerChunk.put(player.getUUID(), chunkKey);
 			String status = chunkStatus(player);
+
 			if (status != null && !status.isBlank()){
-				player.displayClientMessage(Component.literal(status), true);
+				ChatFormatting color = ChatFormatting.WHITE;
+				if (!"Disputed".equals(status)){
+					UUID ownerNationID = storage.findNationID(status);
+					color = getRelationColor(player, ownerNationID);
+				}
+				Component message = Component.literal(status).withStyle(color);
+				player.displayClientMessage(message, true);
 			}
 		}
-	}
+	} //
 	public boolean listMembers(ServerPlayer player, String nationName){
 		UUID nationID;
 		if (nationName == null) {
@@ -699,5 +722,585 @@ public class NationManager {
 		}
 		player.sendSystemMessage(Component.literal("The leaders of "+nationName+" are: "+ String.join(", ", leaderNames)));
 		return true;
+	}
+	public boolean declareWar(ServerPlayer player, String nationName){ //Method that declares war between two nations if eligible.
+		if (nationName == null || nationName.isBlank()){
+			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
+			return false;
+		}
+		nationName = nationName.trim();
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be a member of a nation to declare war!"));
+			return false;
+		}
+		UUID nationID2 = storage.findNationID(nationName);
+		if (nationID2 == null){
+			player.sendSystemMessage(Component.literal("You must enter the name of a valid nation!"));
+			return false;
+		}
+		if (nationID.equals(nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot declare war on your own nation!"));
+			return false;
+		}
+		if (storage.isAlly(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot declare war on your allies!"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to declare war!"));
+			return false;
+		}
+		if (storage.isEnemy(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You are already at war!"));
+			return false;
+		}
+		if (player.getServer()==null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		String nationName1 = storage.findNationName(nationID);
+		storage.setEnemies(nationID, nationID2);
+		MinecraftServer server = player.getServer();
+		SyncDiplomacyChange(server, nationID, nationID2);
+		player.getServer().getPlayerList().broadcastSystemMessage(Component.literal(nationName1+" has declared war on "+nationName+"!"), false);
+		return true;
+	}
+	public boolean ally(ServerPlayer player, String nationName){
+		if (nationName == null || nationName.isBlank()){
+			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
+			return false;
+		}
+		nationName = nationName.trim();
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be a member of a nation to declare war!"));
+			return false;
+		}
+		UUID nationID2 = storage.findNationID(nationName);
+		if (nationID2 == null){
+			player.sendSystemMessage(Component.literal("You must enter the name of a valid nation!"));
+			return false;
+		}
+		if (nationID.equals(nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot ally your own nation!"));
+			return false;
+		}
+		if (storage.isAlly(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You are already allies~"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to declare war!"));
+			return false;
+		}
+		if (storage.isEnemy(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot ally someone you are at war with!"));
+			return false;
+		}
+		if (player.getServer()==null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		String nationName1 = storage.findNationName(nationID);
+		storage.setPendingAllies(nationID, nationID2);
+		player.getServer().getPlayerList().broadcastSystemMessage(Component.literal(nationName1+" has officially allied with "+nationName+"!"), false);
+		return true;
+	}
+	public boolean surrender(ServerPlayer player, String nationName){
+		if (nationName == null || nationName.isBlank()){
+			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
+			return false;
+		}
+		nationName = nationName.trim();
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be a member of a nation to declare war!"));
+			return false;
+		}
+		UUID nationID2 = storage.findNationID(nationName);
+		if (nationID2 == null){
+			player.sendSystemMessage(Component.literal("You must enter the name of a valid nation!"));
+			return false;
+		}
+		if (nationID.equals(nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot surrender to your own nation!"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to surrender!"));
+			return false;
+		}
+		if (!storage.isEnemy(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot surrender to a nation you are not at war with!"));
+			return false;
+		}
+		if (player.getServer()==null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		MinecraftServer server = player.getServer();
+		String nationName1 = storage.findNationName(nationID);
+		storage.setPendingSurrender(nationID, nationID2);
+		for (ServerPlayer target : server.getPlayerList().getPlayers()){
+			UUID targetNation = storage.findPlayerNation(target.getUUID());
+			if (targetNation == null){
+				continue;
+			}
+			if (Objects.equals(nationID, targetNation)){
+				target.sendSystemMessage(Component.literal(nationName1+" wants to surrender to your nation!"));
+			}
+		}
+		return true;
+	}
+	public boolean acceptSurrender(ServerPlayer player, String nationName, boolean accept){
+		if (nationName == null || nationName.isBlank()){
+			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
+			return false;
+		}
+		nationName = nationName.trim();
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be a member of a nation to declare war!"));
+			return false;
+		}
+		String nationName2 = storage.findNationName(nationID);
+		UUID nationID2 = storage.findNationID(nationName);
+		if (nationID2 == null){
+			player.sendSystemMessage(Component.literal("You must enter the name of a valid nation!"));
+			return false;
+		}
+		if (nationID.equals(nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot accept your own nation's surrender!"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to accept the surrender!"));
+			return false;
+		}
+		if (!storage.isEnemy(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot accept a surrender from a nation you are not at war with!"));
+			return false;
+		}
+		if (!storage.isPendingSurrender(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("That nation does not have a pending surrender to you."));
+			return false;
+		}
+		if (accept){
+			if (player.getServer() != null) {
+				storage.removeEnemies(nationID, nationID2);
+				player.getServer().getPlayerList().broadcastSystemMessage(Component.literal( nationName+" has surrendered to "+nationName2), false);
+				MinecraftServer server = player.getServer();
+				SyncDiplomacyChange(server, nationID, nationID2);
+				return true;
+			}
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		NationDataStorage.NationData data = storage.getNation(nationID);
+		data.pendingSurrender.remove(nationID2);
+		player.sendSystemMessage(Component.literal("You have rejected the surrender request from "+nationName));
+		if (player.getServer() == null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		MinecraftServer server = player.getServer();
+		for (ServerPlayer target : server.getPlayerList().getPlayers()){
+			UUID targetNation = storage.findPlayerNation(target.getUUID());
+			if (targetNation == null){
+				continue;
+			}
+			if (Objects.equals(nationID2, targetNation)){
+				target.sendSystemMessage(Component.literal(nationName2+" have rejected your surrender!"));
+			}
+		}
+		return true;
+	}
+	public boolean acceptAlly(ServerPlayer player, String nationName, boolean accept){
+		if (nationName == null || nationName.isBlank()){
+			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
+			return false;
+		}
+		nationName = nationName.trim();
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		String nationName2 = storage.findNationName(nationID);
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be a member of a nation to declare war!"));
+			return false;
+		}
+		UUID nationID2 = storage.findNationID(nationName);
+		if (nationID2 == null){
+			player.sendSystemMessage(Component.literal("You must enter the name of a valid nation!"));
+			return false;
+		}
+		if (nationID.equals(nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot accept your own nation's ally request!"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to accept the alliance request!"));
+			return false;
+		}
+		if (storage.isAlly(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot accept an alliance from a nation you are already allies with!"));
+			return false;
+		}
+		if (!storage.isPendingAlly(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("That nation does not have an active alliance request with you."));
+			return false;
+		}
+		if (accept){
+			if (player.getServer() != null) {
+				storage.setAllies(nationID, nationID2);
+				player.getServer().getPlayerList().broadcastSystemMessage(Component.literal( nationName+" has allied to "+nationName2), false);
+				MinecraftServer server = player.getServer();
+				SyncDiplomacyChange(server, nationID, nationID2);
+				return true;
+			}
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		NationDataStorage.NationData data = storage.getNation(nationID);
+		data.pendingSurrender.remove(nationID2);
+		player.sendSystemMessage(Component.literal("You have rejected the alliance request from "+nationName));
+		if (player.getServer() == null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		MinecraftServer server = player.getServer();
+		for (ServerPlayer target : server.getPlayerList().getPlayers()){
+			UUID targetNation = storage.findPlayerNation(target.getUUID());
+			if (targetNation == null){
+				continue;
+			}
+			if (Objects.equals(nationID2, targetNation)){
+				target.sendSystemMessage(Component.literal(nationName2+" have rejected your alliance request!!"));
+			}
+		}
+		return true;
+	}
+	public boolean unAlly(ServerPlayer player, String nationName){
+		if (nationName == null || nationName.isBlank()){
+			player.sendSystemMessage(Component.literal("You have to specify which nation you wish to declare war on!"));
+			return false;
+		}
+		nationName = nationName.trim();
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be a member of a nation to declare war!"));
+			return false;
+		}
+		UUID nationID2 = storage.findNationID(nationName);
+		if (nationID2 == null){
+			player.sendSystemMessage(Component.literal("You must enter the name of a valid nation!"));
+			return false;
+		}
+		if (nationID.equals(nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot break an alliance with your own nation!"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to break an alliance!"));
+			return false;
+		}
+		if (!storage.isAlly(nationID, nationID2)){
+			player.sendSystemMessage(Component.literal("You cannot break an alliance from a nation you are not allies with!"));
+			return false;
+		}
+		storage.removeAllies(nationID, nationID2);
+		MinecraftServer server = player.getServer();
+		String nationName2 = storage.findNationName(nationID2);
+		if (server != null) {
+			server.getPlayerList().broadcastSystemMessage(Component.literal(nationName + " has broken their alliance with " + nationName2), false);
+		}
+		SyncDiplomacyChange(server, nationID, nationID2);
+		return true;
+	}
+	public ChatFormatting getRelationColor(ServerPlayer viewer, UUID nationID){
+		if (viewer == null || nationID == null){
+			return ChatFormatting.WHITE;
+		}
+		UUID viewerNationID = storage.findPlayerNation(viewer.getUUID());
+		if (viewerNationID == null){
+			return ChatFormatting.WHITE;
+		}
+		if (viewerNationID.equals(nationID)){
+			return ChatFormatting.GREEN;
+		}
+		if (storage.isEnemy(viewerNationID, nationID)){
+			return ChatFormatting.RED;
+		}
+		if (storage.isAlly(viewerNationID, nationID)){
+			return ChatFormatting.BLUE;
+		}
+		return ChatFormatting.WHITE;
+	}
+	public boolean crownTransfer(ServerPlayer player, String playerName){
+		if (playerName == null || playerName.isBlank()){
+			player.sendSystemMessage(Component.literal("You need to give the player name to hand the crown to!"));
+			return false;
+		}
+		UUID playerID = player.getUUID();
+		if (player.getServer() == null){
+			player.sendSystemMessage(Component.literal("Error, please try again, or contact an admin."));
+			return false;
+		}
+		MinecraftServer server = player.getServer();
+		if (server.getProfileCache() == null){
+			player.sendSystemMessage(Component.literal("Error, please try again, or contact an admin."));
+			return false;
+		}
+		UUID playerID2 = server.getProfileCache().get(playerName).map(GameProfile::getId).orElse(null);
+		if (playerID2 == null){
+			player.sendSystemMessage(Component.literal("Player "+playerName+" could not be found.  Perhaps they are offline?"));
+			return false;
+		}
+		UUID nationID2 = storage.findPlayerNation(playerID2);
+		ServerPlayer player1 = server.getPlayerList().getPlayer(playerID2);
+		if (player1 == null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		if (player1.getInventory().getFreeSlot() == -1){
+			player.sendSystemMessage(Component.literal("The other player does not have an open inventory slot!"));
+			return false;
+		}
+		ItemStack mainHandItem = player.getMainHandItem();
+		if (mainHandItem.isEmpty() || !mainHandItem.is(ModItems.NATION_CROWN.get())){
+			player.sendSystemMessage(Component.literal("You must have the crown to be transferred in your main hand!"));
+			return false;
+		}
+		ItemStack crown = mainHandItem.copy();
+		storage.transferCrown(playerID, playerID2, crown, server);
+		SyncDisplayNameForTarget(player);
+		SyncDisplayNameForViewer(player);
+		ServerPlayer player2 = server.getPlayerList().getPlayer(playerID2);
+		SyncDisplayNameForTarget(player2);
+		SyncDisplayNameForViewer(player2);
+		return true;
+	}
+	public Component buildDisplayName(ServerPlayer viewer, ServerPlayer target){
+		if (target == null){
+			return Component.empty();
+		}
+		MutableComponent line = Component.empty();
+		UUID targetID = target.getUUID();
+		UUID targetNationID = storage.findPlayerNation(targetID);
+		NationDataStorage.NationData targetNation = (targetNationID != null)
+			? storage.getNation(targetNationID)
+			: null;
+		if (targetNation != null && targetNation.prefix != null && !targetNation.prefix.isBlank()){
+			ChatFormatting prefixColor = getRelationColor(viewer, targetNationID);
+			line.append(Component.literal("[" + targetNation.prefix + "] ").withStyle(prefixColor));
+		}
+		line.append(Component.literal(target.getGameProfile().getName()).withStyle(ChatFormatting.WHITE));
+		if (targetNation != null && targetID.equals(targetNation.crownWielder)){
+			line.append(Component.literal(" ♛").withStyle(ChatFormatting.GOLD));
+		}
+		if (isAdmin(target)){
+			line.append(Component.literal(" 🛡")).withStyle(ChatFormatting.RED);
+		}
+		return line;
+	}
+	public boolean isAdmin(ServerPlayer player){
+		if (player == null){
+			return false;
+		}
+		return player.hasPermissions(3);
+	}
+	public void sendDisplayNamePayload(ServerPlayer viewer, ServerPlayer target){
+		if (viewer == null || target == null){
+			return;
+		}
+		Component displayName = buildDisplayName(viewer, target);
+		PacketDistributor.sendToPlayer(viewer, new SyncDisplayNamePayload(target.getUUID(), displayName));
+	}
+	public void SyncDisplayNameForTarget(ServerPlayer target){
+		if (target == null || target.getServer() == null){
+			return;
+		}
+		for (ServerPlayer viewer : target.getServer().getPlayerList().getPlayers()){
+			sendDisplayNamePayload(viewer, target);
+		}
+	}
+	public void SyncDisplayNameForViewer(ServerPlayer viewer){
+		if (viewer == null || viewer.getServer() == null){
+			return;
+		}
+		for (ServerPlayer player : viewer.getServer().getPlayerList().getPlayers()){
+			sendDisplayNamePayload(player, viewer);
+		}
+	}
+	public void SyncDiplomacyChange(MinecraftServer server, UUID nationID1, UUID nationID2){
+		if (server == null){
+			return;
+		}
+		for (ServerPlayer player : server.getPlayerList().getPlayers()){
+			UUID playerNation = storage.findPlayerNation(player.getUUID());
+			if (nationID1.equals(playerNation) || nationID2.equals(playerNation)){
+				SyncDisplayNameForViewer(player);
+				SyncDisplayNameForTarget(player);
+			}
+		}
+	}
+	public void updateCrownName(ItemStack stack, UUID nationID, String nationName){
+		if (stack != null && !stack.isEmpty()){
+			UUID stackNationID = stack.get(ModDataComponents.NATION_ID.get());
+			if (nationID.equals(stackNationID)){
+				stack.set(DataComponents.CUSTOM_NAME, Component.literal("Crown of "+nationName));
+			}
+		}
+	}
+	public boolean renameNation(ServerPlayer player, String newName){
+		if (player == null){
+			return false;
+		}
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		MinecraftServer server = player.getServer();
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be in a nation to change its name!"));
+			return false;
+		}
+		if (server == null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to change the nation name!"));
+			return false;
+		}
+		NationDataStorage.NationData data = storage.getNation(nationID);
+		String trimmedName = newName.trim();
+		if (trimmedName.isEmpty()){
+			player.sendSystemMessage(Component.literal("You must give a nation name to change it to!"));
+			return false;
+		}
+		if (trimmedName.length() > 32){
+			player.sendSystemMessage(Component.literal("That nation name is too long, limit is 32 characters."));
+			return false;
+		}
+		if (storage.hasNationName(trimmedName)){
+			player.sendSystemMessage(Component.literal("That nation name is already in use."));
+			return false;
+		}
+		data.name = trimmedName;
+		storage.save();
+		ServerPlayer wielder = server.getPlayerList().getPlayer(data.crownWielder);
+		if (wielder != null){
+			for (int i = 0; i < wielder.getInventory().getContainerSize(); i++){
+				updateCrownName(wielder.getInventory().getItem(i), nationID, trimmedName);
+			}
+		}
+		return true;
+	}
+	public boolean renamePrefix(ServerPlayer player, String newPrefix){
+		if (player == null){
+			return false;
+		}
+		UUID playerID = player.getUUID();
+		UUID nationID = storage.findPlayerNation(playerID);
+		MinecraftServer server = player.getServer();
+		if (nationID == null){
+			player.sendSystemMessage(Component.literal("You must be in a nation to change its prefix!"));
+			return false;
+		}
+		if (!storage.isLeader(playerID, nationID)){
+			player.sendSystemMessage(Component.literal("You must be a leader to change the nation prefix!"));
+			return false;
+		}
+		NationDataStorage.NationData data = storage.getNation(nationID);
+		String trimmedPrefix = newPrefix.trim();
+		if (trimmedPrefix.isEmpty()){
+			player.sendSystemMessage(Component.literal("You must give a nation prefix to change it to!"));
+			return false;
+		}
+		if (trimmedPrefix.length() > 8){
+			player.sendSystemMessage(Component.literal("That nation prefix is too long, limit is 32 characters."));
+			return false;
+		}
+		if (storage.hasNationName(trimmedPrefix)){
+			player.sendSystemMessage(Component.literal("That nation prefix is already in use."));
+			return false;
+		}
+		if (server == null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		data.prefix = trimmedPrefix;
+		storage.save();
+		Set<UUID> members = data.members;
+		for (ServerPlayer onlinePlayer : server.getPlayerList().getPlayers()){
+			UUID playerIDs = onlinePlayer.getUUID();
+			if (members != null && members.contains(playerID)){
+				SyncDisplayNameForViewer(onlinePlayer);
+				SyncDisplayNameForTarget(onlinePlayer);
+			}else{
+				SyncDisplayNameForViewer(onlinePlayer);
+			}
+		}
+		return true;
+	}
+	public ItemStack createCrown(UUID nationID, String nationName){
+		ItemStack crownStack = new ItemStack(ModItems.NATION_CROWN.get());
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		if (server == null){
+			return crownStack;
+		}
+		var protectionHolder = server.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PROTECTION);
+		crownStack.enchant(protectionHolder, 10);
+		crownStack.set(ModDataComponents.NATION_ID.get(), nationID);
+		crownStack.set(DataComponents.CUSTOM_NAME, Component.literal("Crown of "+nationName));
+		return crownStack;
+	}
+	public boolean claimCrown(ServerPlayer player){
+		if (player == null){
+			return false;
+		}
+		UUID playerID = player.getUUID();
+		MinecraftServer server = player.getServer();
+		if (server == null){
+			player.sendSystemMessage(Component.literal("Error, please try again or contact an admin."));
+			return false;
+		}
+		List<NationDataStorage.NationData> pendingCrowns = storage.getPendingCrownRecipients(player.getUUID());
+		if (pendingCrowns == null || pendingCrowns.isEmpty()){
+			player.sendSystemMessage(Component.literal("You have no crowns available to claim!"));
+			return false;
+		}
+		int claimed = 0;
+		for (NationDataStorage.NationData pendingNation : pendingCrowns){
+			if (player.getInventory().getFreeSlot() == -1){
+				player.sendSystemMessage(Component.literal("You need free space in your inventory to claim the crown!"));
+				if (claimed > 0){
+					player.sendSystemMessage(Component.literal("Claimed " + claimed + "crown(s)"));
+					return true;
+				}
+				return false;
+			}
+			UUID pendingNationID = storage.findNationID(pendingNation.name);
+			NationDataStorage.NationData crownNation = storage.getNation(pendingNationID);
+			if (crownNation == null){
+				storage.clearPendingCrown(pendingNationID);
+				continue;
+			}
+			UUID crownNationID = storage.findNationID(crownNation.name);
+			ItemStack crown = createCrown(crownNationID, crownNation.name);
+			player.getInventory().add(crown);
+			storage.changeWielder(playerID, crownNationID);
+			storage.clearPendingCrown(crownNationID);
+			claimed++;
+		}
+		if (claimed > 0){
+			player.sendSystemMessage(Component.literal("Claimed " + claimed + "crown(s)"));
+			return true;
+		}
+		return false;
 	}
 }
