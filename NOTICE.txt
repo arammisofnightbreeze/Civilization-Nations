@@ -3,6 +3,8 @@ Even More Crowns (Crown Item Texture)
 Source: https://modrinth.com/resourcepack/even-more-crowns
 License: MIT License
 ================================================================================
+This license applies to the template files as supplied by github.com/NeoForged/MDK
+================================================================================
 
 MIT License
 
